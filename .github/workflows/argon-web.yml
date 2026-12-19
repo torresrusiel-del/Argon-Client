@@ -1,0 +1,47 @@
+name: Build Argon Web
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-web:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Unpack Argon source archive
+        run: |
+          unzip -q Argon-Client-Torch-Base.zip -d unpacked
+          cp -a unpacked/Argon-Client/. .
+
+      - name: Set up Rust and WebAssembly tools
+        uses: ./.github/actions/setup
+        with:
+          cache-key: argon-web
+          target: wasm32-unknown-unknown
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang llvm libc++-dev
+
+      - name: Install matching wasm-bindgen
+        run: |
+          version="$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/version = |"/, ""); print; exit }' Cargo.lock)"
+          cargo install wasm-bindgen-cli --version "$version" --locked
+
+      - name: Build browser client
+        run: |
+          tools/build_web.sh --harden --features web
+          python3 tools/pack_single_html.py "web-output/web/site"
+
+      - name: Upload browser build
+        uses: actions/upload-artifact@v4
+        with:
+          name: argon-client-web
+          path: dist/*.html
+          if-no-files-found: error
